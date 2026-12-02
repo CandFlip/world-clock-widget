@@ -63,11 +63,13 @@ void requestStoreStartupState(HWND window, int requested) {
 }
 #endif
 constexpr UINT kHotkey = 1;
+constexpr int kFirstSystemHotkey = 2;
+constexpr int kSecondSystemHotkey = 3;
 constexpr UINT_PTR kTickTimer = 1;
 constexpr UINT_PTR kUiReadyTimer = 2;
 constexpr UINT_PTR kTrayRetryTimer = 3;
 #ifndef WORLD_CLOCK_BUILD_VERSION
-#define WORLD_CLOCK_BUILD_VERSION L"v1.1.205"
+#define WORLD_CLOCK_BUILD_VERSION L"v1.1.206"
 #endif
 constexpr wchar_t kVersion[] = WORLD_CLOCK_BUILD_VERSION;
 constexpr wchar_t kSyncCredentialTarget[] = L"WorldClockWidget/PhoneSync";
@@ -95,10 +97,10 @@ UINT g_taskbarCreatedMessage=0;
 UINT g_hotkeyModifiers=MOD_ALT;
 UINT g_hotkeyKey=VK_SPACE;
 bool g_hotkeyRegistered=false;
+int g_systemHotkeyId=0;
 HHOOK g_shortcutKeyboardHook{}, g_shortcutMouseHook{};
 bool g_capturingHotkey=false;
 bool g_shortcutKeyDown=false;
-bool g_swallowShortcutRelease=false;
 UINT g_swallowMouseRelease=0;
 
 LRESULT CALLBACK outsideMouse(int code, WPARAM message, LPARAM data);
@@ -318,19 +320,21 @@ LRESULT CALLBACK shortcutKeyboard(int code, WPARAM message, LPARAM data) {
         const UINT key=event->vkCode;
         if (key == g_hotkeyKey && (message==WM_KEYUP || message==WM_SYSKEYUP)) {
             g_shortcutKeyDown=false;
-            if(g_swallowShortcutRelease) {g_swallowShortcutRelease=false;return 1;}
         }
         if (!g_capturingHotkey && g_hotkeyRegistered && key==g_hotkeyKey &&
             (message==WM_KEYDOWN || message==WM_SYSKEYDOWN) &&
             shortcutModifiers((event->flags&LLKHF_ALTDOWN)!=0)==g_hotkeyModifiers) {
             if (!g_shortcutKeyDown) {g_shortcutKeyDown=true;PostMessageW(g_window,WM_HOTKEY,kHotkey,0);}
-            // A plain letter or digit remains usable for typing when selected alone.
-            const bool swallow=g_hotkeyModifiers!=0 || (key>=VK_F1 && key<=VK_F20);
-            g_swallowShortcutRelease=swallow;
-            if(swallow) return 1;
         }
     }
     return CallNextHookEx(g_shortcutKeyboardHook,code,message,data);
+}
+
+void postCapturedHotkey(UINT modifiers, UINT key) {
+    if (!g_webview) return;
+    const std::wstring result=L"{\"type\":\"hotkeyCaptured\",\"modifiers\":"+
+        std::to_wstring(modifiers)+L",\"key\":"+std::to_wstring(key)+L"}";
+    g_webview->PostWebMessageAsJson(result.c_str());
 }
 
 LRESULT CALLBACK shortcutMouse(int code, WPARAM message, LPARAM data) {
@@ -339,9 +343,7 @@ LRESULT CALLBACK shortcutMouse(int code, WPARAM message, LPARAM data) {
         const UINT key=HIWORD(event->mouseData)==XBUTTON1 ? 1001 : 1002;
         const UINT modifiers=shortcutModifiers();
         if (g_capturingHotkey && g_webview) {
-            const std::wstring result=L"{\"type\":\"hotkeyCaptured\",\"modifiers\":"+
-                std::to_wstring(modifiers)+L",\"key\":"+std::to_wstring(key)+L"}";
-            g_webview->PostWebMessageAsJson(result.c_str());
+            postCapturedHotkey(modifiers,key);
             g_swallowMouseRelease=key;
             return 1;
         }
@@ -377,9 +379,32 @@ void loadHotkey() {
 bool registerHotkey(UINT modifiers, UINT key) {
     if(!supportedHotkey(modifiers,key)) return false;
     if(g_hotkeyRegistered && modifiers==g_hotkeyModifiers && key==g_hotkeyKey) return true;
-    if ((key==1001 || key==1002) ? !g_shortcutMouseHook : !g_shortcutKeyboardHook) return false;
+    const bool mouseButton=key==1001 || key==1002;
+    // Keep unmodified typing keys available to the foreground application.
+    const bool systemShortcut=!mouseButton && (modifiers!=0 || (key>=VK_F1 && key<=VK_F20));
+    int registration=0;
+    if (systemShortcut) {
+        registration=g_systemHotkeyId==kFirstSystemHotkey ? kSecondSystemHotkey : kFirstSystemHotkey;
+        if (!RegisterHotKey(g_window,registration,modifiers|MOD_NOREPEAT,key)) {
+            const DWORD error=GetLastError();
+            logStartup(L"Could not register the system shortcut ("+std::to_wstring(error)+L")");
+            return false;
+        }
+    } else if (mouseButton) {
+        if (!g_shortcutMouseHook) return false;
+    } else if (!g_shortcutKeyboardHook) {
+        g_shortcutKeyboardHook=SetWindowsHookExW(WH_KEYBOARD_LL,shortcutKeyboard,GetModuleHandleW(nullptr),0);
+        if (!g_shortcutKeyboardHook) return false;
+    }
+
+    if (g_systemHotkeyId) UnregisterHotKey(g_window,g_systemHotkeyId);
+    g_systemHotkeyId=registration;
+    if ((systemShortcut || mouseButton) && g_shortcutKeyboardHook) {
+        UnhookWindowsHookEx(g_shortcutKeyboardHook);
+        g_shortcutKeyboardHook=nullptr;
+    }
     g_hotkeyModifiers=modifiers;g_hotkeyKey=key;g_hotkeyRegistered=true;
-    g_shortcutKeyDown=false;g_swallowShortcutRelease=false;
+    g_shortcutKeyDown=false;
     return true;
 }
 
@@ -982,7 +1007,16 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         case WM_SIZE: setBounds(); return 0;
         case WM_EXITSIZEMOVE: if(!g_animating&&g_visible){GetWindowRect(window,&g_target);saveWindow();} return 0;
         case WM_GETMINMAXINFO: { auto* info=(MINMAXINFO*)lParam; info->ptMinTrackSize={LONG(400*g_interfaceScale),LONG(320*g_interfaceScale)}; return 0; }
-        case WM_HOTKEY: if (wParam==kHotkey) showWidget(!g_visible); return 0;
+        case WM_HOTKEY:
+            if (wParam==kHotkey) {
+                showWidget(!g_visible);
+            } else if (g_systemHotkeyId && wParam==static_cast<WPARAM>(g_systemHotkeyId) &&
+                       LOWORD(lParam)==g_hotkeyModifiers && HIWORD(lParam)==g_hotkeyKey) {
+                if (!g_capturingHotkey) showWidget(!g_visible);
+                else if (GetAncestor(GetForegroundWindow(),GA_ROOT)==g_window)
+                    postCapturedHotkey(g_hotkeyModifiers,g_hotkeyKey);
+            }
+            return 0;
         case kShowMessage: showWidget(true); return 0;
 #ifdef WORLD_CLOCK_STORE
         case kRuntimeInstallFinished: {
@@ -1069,6 +1103,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             }
             return 0;
         case WM_CLOSE:
+            if(g_systemHotkeyId){UnregisterHotKey(window,g_systemHotkeyId);g_systemHotkeyId=0;}
             if(g_mouseHook){UnhookWindowsHookEx(g_mouseHook);g_mouseHook=nullptr;}
             if(g_shortcutKeyboardHook){UnhookWindowsHookEx(g_shortcutKeyboardHook);g_shortcutKeyboardHook=nullptr;}
             if(g_shortcutMouseHook){UnhookWindowsHookEx(g_shortcutMouseHook);g_shortcutMouseHook=nullptr;}
@@ -1129,13 +1164,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     g_webViewInitializationStarted=true;
     initializeWebView();
 #else
-    g_shortcutKeyboardHook=SetWindowsHookExW(WH_KEYBOARD_LL,shortcutKeyboard,GetModuleHandleW(nullptr),0);
     g_shortcutMouseHook=SetWindowsHookExW(WH_MOUSE_LL,shortcutMouse,GetModuleHandleW(nullptr),0);
     loadHotkey();
     const UINT configuredModifiers=g_hotkeyModifiers, configuredKey=g_hotkeyKey;
     if(!registerHotkey(configuredModifiers,configuredKey)) {
-        registerHotkey(MOD_ALT,VK_SPACE);
-        logStartup(L"Configured hotkey unavailable; using default");
+        if ((configuredModifiers!=MOD_ALT || configuredKey!=VK_SPACE) && registerHotkey(MOD_ALT,VK_SPACE))
+            logStartup(L"Configured hotkey unavailable; using default");
+        else
+            logStartup(L"No global shortcut registered");
     }
     g_tray.cbSize=sizeof(g_tray); g_tray.hWnd=g_window; g_tray.uID=1; g_tray.uFlags=NIF_MESSAGE|NIF_ICON|NIF_TIP;
     g_tray.uCallbackMessage=kTrayMessage; g_tray.hIcon=appSmallIcon; wcscpy_s(g_tray.szTip,L"World Clock Connect");

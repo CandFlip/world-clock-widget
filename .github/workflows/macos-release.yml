@@ -13,6 +13,7 @@ permissions:
 
 jobs:
   build:
+    if: github.ref_name != 'v1.1.206'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4

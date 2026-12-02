@@ -6,7 +6,7 @@ World Clock Connect показывает местное время ваших к
 
 ### Скачать
 
-- **[Windows 10/11 — скачать v1.1.205](https://github.com/CandFlip/world-clock-widget/releases/download/v1.1.205/WorldClockWidget-Setup-v1.1.205.exe)** · Запустите EXE и следуйте шагам установки. Больше ничего скачивать или настраивать не нужно.
+- **[Windows 10/11 — скачать v1.1.206](https://github.com/CandFlip/world-clock-widget/releases/download/v1.1.206/WorldClockWidget-Setup-v1.1.206.exe)** · Запустите EXE и следуйте шагам установки. Больше ничего скачивать или настраивать не нужно.
 - **[Microsoft Store](https://apps.microsoft.com/detail/9N9X3T947SZ5)** · Откройте страницу World Clock Connect в магазине.
 - **[macOS 13+ — скачать v1.1.205](https://github.com/CandFlip/world-clock-widget/releases/download/v1.1.205/WorldClockWidget-macOS-v1.1.205.dmg)** · Откройте DMG и перенесите приложение в «Программы». Если macOS запросит подтверждение при первом запуске, воспользуйтесь [штатной инструкцией Apple](https://support.apple.com/102445).
 
@@ -22,9 +22,9 @@ World Clock Connect показывает местное время ваших к
 
 ## Последнее обновление
 
-В Windows v1.1.205 основное время и напоминания располагаются рядом в широком окне. Наведите на будильник на цветной полосе, чтобы сразу увидеть обратный отсчёт.
+Windows v1.1.206. Виджет снова открывается по горячей клавише поверх приложений и игр, где сочетание раньше не срабатывало.
 
-[Что нового в v1.1.205 →](https://github.com/CandFlip/world-clock-widget/releases/tag/v1.1.205) · [История изменений →](CHANGELOG.md)
+[Что нового в v1.1.206 →](https://github.com/CandFlip/world-clock-widget/releases/tag/v1.1.206) · [История изменений →](CHANGELOG.md)
 
 ---
 

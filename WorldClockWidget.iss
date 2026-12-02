@@ -1,5 +1,5 @@
 #define MyAppName "World Clock Connect"
-#define MyAppVersion "1.1.205"
+#define MyAppVersion "1.1.206"
 #define MyAppExeName "WorldClockWidget.exe"
 #define MyAppPublisher "CandFlip"
 #define MyAppURL "https://github.com/CandFlip/world-clock-widget"
@@ -36,7 +36,7 @@ SetupLogging=yes
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoDescription={#MyAppName}
 VersionInfoProductName={#MyAppName}
-VersionInfoVersion=1.1.205.0
+VersionInfoVersion=1.1.206.0
 SetupIconFile=native\app-icon.ico
 
 LanguageDetectionMethod=uilanguage

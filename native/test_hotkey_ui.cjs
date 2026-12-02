@@ -79,7 +79,7 @@ run('requestHotkey(candidateHotkey)');
 assert.equal(hostMessages.at(-1), 'setHotkey\n12,75');
 run('pendingHotkey=null; pendingHotkeyMode=null; closeNamePopover=()=>{}; loadSoundLibrary=()=>Promise.resolve()');
 listeners['host:message']({data: {type:'init', platform:'windows', version:'v1.1.115',
-  configText: JSON.stringify({settings:{language:'ru',hotkey:{modifiers:6,key:75}}}), remindersText:'{}',
+  configText: JSON.stringify({settings:{language:'ru', hotkey:{modifiers:6,key:75}}}), remindersText:'{}',
   hotkeyModifiers:6, hotkeyKey:75}});
 assert.equal(run('hotkeyLabel()'), 'Ctrl+Shift+K');
 assert.equal(run('config.settings.manual_hotkey.key'), 75);
