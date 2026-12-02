@@ -1962,8 +1962,15 @@ function openFeatureGuide({restore = false} = {}) {
     const restoreView = () => {
       const body = $('#modal .modal-body');
       if (!body?.querySelector('.feature-guide')) return;
-      body.scrollTop = view.scrollTop;
-      body.querySelector(`[data-feature="${view.topic}"]`)?.focus?.({preventScroll:true});
+      const trigger = body.querySelector(`[data-feature="${view.topic}"]`);
+      if (platform === 'macos') {
+        // WebKit can scroll to the focused button despite preventScroll.
+        trigger?.focus?.({preventScroll:true});
+        body.scrollTop = view.scrollTop;
+      } else {
+        body.scrollTop = view.scrollTop;
+        trigger?.focus?.({preventScroll:true});
+      }
     };
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(restoreView);
     else restoreView();

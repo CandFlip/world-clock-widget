@@ -41,14 +41,14 @@ window.__guideSelfTest = {state:'pending'};
         }
       }
       body.scrollTop += topic.getBoundingClientRect().top-body.getBoundingClientRect().top-8;
-      const before={section:topic.closest('.feature-group').dataset.guideSection,topic:id,scroll:body.scrollTop};
+      const before={section:topic.closest('.feature-group').dataset.guideSection,topic:id,scroll:body.scrollTop,scrollHeight:body.scrollHeight,clientHeight:body.clientHeight};
       topic.querySelector('[data-feature]').click(); await pause(30);
       check(!!document.querySelector('#featureTourBack'),`Missing tip ${id}`);
       document.querySelector('#featureTourBack').click(); await pause(40);
       check(document.querySelector('.feature-group[open]')?.dataset.guideSection===before.section,'Return section');
       check(document.querySelector('.feature-card[open]')?.dataset.guideTopic===before.topic,'Return topic');
       const restoredScroll = await waitForScroll(before.scroll);
-      check(Math.abs(restoredScroll - before.scroll) < 1, `Return scroll ${id} (${language}/${theme}/${scale}): expected ${before.scroll}, actual ${restoredScroll}`);
+      check(Math.abs(restoredScroll - before.scroll) < 1, `Return scroll ${id} (${language}/${theme}/${scale}): expected ${before.scroll}, actual ${restoredScroll}; geometry ${JSON.stringify([before.scrollHeight,before.clientHeight,document.querySelector('.modal-body').scrollHeight,document.querySelector('.modal-body').clientHeight])}`);
       topics++;
     }
     const host=document.querySelector('.feature-card[open] .feature-content'),probe=document.createElement('p');
