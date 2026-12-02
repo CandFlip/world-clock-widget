@@ -3,6 +3,16 @@ window.__guideSelfTest = {state:'pending'};
 (async () => {
   const check = (ok, message) => { if (!ok) throw new Error(message); };
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+  async function waitForScroll(expected) {
+    const currentScroll = () => document.querySelector('.modal-body')?.scrollTop;
+    const deadline = performance.now() + 750;
+    while (performance.now() < deadline) {
+      const actual = currentScroll();
+      if (Math.abs(actual - expected) < 1) return actual;
+      await pause(20);
+    }
+    return currentScroll();
+  }
   await document.fonts.ready;
   reminders.entries = [];
   let topics = 0;
@@ -37,7 +47,8 @@ window.__guideSelfTest = {state:'pending'};
       document.querySelector('#featureTourBack').click(); await pause(40);
       check(document.querySelector('.feature-group[open]')?.dataset.guideSection===before.section,'Return section');
       check(document.querySelector('.feature-card[open]')?.dataset.guideTopic===before.topic,'Return topic');
-      check(Math.abs(document.querySelector('.modal-body').scrollTop-before.scroll)<1,`Return scroll ${id}`);
+      const restoredScroll = await waitForScroll(before.scroll);
+      check(Math.abs(restoredScroll - before.scroll) < 1, `Return scroll ${id} (${language}/${theme}/${scale}): expected ${before.scroll}, actual ${restoredScroll}`);
       topics++;
     }
     const host=document.querySelector('.feature-card[open] .feature-content'),probe=document.createElement('p');
