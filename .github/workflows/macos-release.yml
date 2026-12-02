@@ -1,19 +1,16 @@
-name: Build cross-platform release draft
+name: Build and test macOS release candidate
 
 on:
   workflow_dispatch:
-    inputs:
   push:
     tags:
-      - 'v*'
       - 'mac-test-*'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
-    if: github.ref_name != 'v1.1.206'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -22,24 +19,27 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Verify the published Windows companion for macOS v1.1.205
-        if: startsWith(github.ref_name, 'mac-test-v205-')
+      - name: Download and verify the matching Windows release asset
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          version=$(sed -n 's/.*<key>CFBundleShortVersionString<\/key><string>\([^<]*\)<\/string>.*/\1/p' macos/Info.plist)
+          test -n "$version"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$GITHUB_REF_NAME" == "mac-test-v${version}-"* ]]
+          fi
+          asset="WorldClockWidget-Setup-v${version}.exe"
+          url="https://github.com/${GITHUB_REPOSITORY}/releases/download/v${version}/${asset}"
+          digest=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/v${version}" --jq \
+            ".assets[] | select(.name == \"${asset}\" and .browser_download_url == \"${url}\" and .state == \"uploaded\") | .digest")
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
           mkdir -p release
-          asset=release/WorldClockWidget-Setup-v1.1.205.exe
-          curl --fail --location --retry 3 --output "$asset" https://github.com/CandFlip/world-clock-widget/releases/download/v1.1.205/WorldClockWidget-Setup-v1.1.205.exe
-          printf '%s  %s\n' d731559844c1b2e3e6845c400beb4828c3aa4e03abec8f5dcf90772755eb53e2 "$asset" | shasum -a 256 -c -
+          curl --fail --location --retry 3 --output "release/$asset" "$url"
+          printf '%s  %s\n' "${digest#sha256:}" "release/$asset" | shasum -a 256 -c -
 
       - name: Check synchronized release versions
         run: node native/test_release_versions.cjs
-
-      - name: Check tag matches application version
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: bash
-        run: |
-          version=$(sed -n 's/.*<key>CFBundleShortVersionString<\/key><string>\([^<]*\)<\/string>.*/\1/p' macos/Info.plist)
-          test "v$version" = "$GITHUB_REF_NAME"
 
       - name: Build universal macOS application and DMG
         run: bash macos/build.sh
@@ -92,30 +92,19 @@ jobs:
           path: ${{ runner.temp }}/world-clock-layout/*.png
           if-no-files-found: warn
 
-      - name: Check release description
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Record the verified DMG checksum
         shell: bash
         run: |
-          test -s RELEASE_NOTES.md
-          grep -Fq "## $GITHUB_REF_NAME" RELEASE_NOTES.md
+          cd release
+          for dmg in WorldClockWidget-macOS-*.dmg; do
+            shasum -a 256 "$dmg" > "$dmg.sha256"
+          done
 
       - name: Upload macOS build artifact
         uses: actions/upload-artifact@v4
         with:
           name: WorldClockWidget-macOS-${{ github.run_id }}
-          path: release/WorldClockWidget-macOS-*.dmg
-          if-no-files-found: error
-
-      - name: Publish cross-platform GitHub release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.ref_name }}
-          name: World Clock Widget ${{ github.ref_name }}
-          body_path: RELEASE_NOTES.md
-          files: |
+          path: |
             release/WorldClockWidget-macOS-*.dmg
-            release/WorldClockWidget-Setup-${{ github.ref_name }}.exe
-          fail_on_unmatched_files: true
-          draft: true
-          make_latest: false
+            release/WorldClockWidget-macOS-*.dmg.sha256
+          if-no-files-found: error
