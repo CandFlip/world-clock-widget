@@ -80,12 +80,18 @@ function reminderInfoLabel(entry) {
   return `${entry.repeat==='daily'?'↻ ':''}${day}${p.day!==current.day || p.month!==current.month || p.year!==current.year ? ` (${date})` : ''} · ${timeAt(at,zone)}`;
 }
 
-function reminderTooltipText(entries, showCountdown = false) {
+function reminderTooltipBlocks(entries, showCountdown = false) {
   const heading = entries.length > 1 ? (lang() === 'ru' ? `Напоминаний: ${entries.length}` : `Reminders: ${entries.length}`) + '\n' : '';
-  return heading + entries.map(entry => {
+  const blocks = entries.map(entry => {
     const details = `${reminderInfoLabel(entry)}${entry.title ? ` · ${entry.title}` : ''}`;
     return showCountdown ? `${details}\n${t('alarmRemaining')} ${reminderRemaining(entry)}` : details;
-  }).join('\n');
+  });
+  return {heading, blocks};
+}
+
+function reminderTooltipText(entries) {
+  const {heading, blocks} = reminderTooltipBlocks(entries);
+  return heading + blocks.join('\n');
 }
 
 let activeReminderTooltip;
@@ -103,8 +109,18 @@ function refreshReminderTooltip() {
   if (!activeReminderTooltip) return;
   const {button, popup, entries} = activeReminderTooltip;
   if (!button.isConnected) return hideReminderTooltip();
-  const text = reminderTooltipText(entries, true);
-  if (popup.textContent !== text) popup.textContent = text;
+  const {heading, blocks} = reminderTooltipBlocks(entries, true);
+  if (popup.childElementCount !== blocks.length) {
+    popup.replaceChildren(document.createTextNode(heading), ...blocks.map(() => {
+      const block = document.createElement('div');
+      block.className = 'tooltip-block';
+      return block;
+    }));
+  }
+  blocks.forEach((text, index) => {
+    const block = popup.children[index];
+    if (block.textContent !== text) block.textContent = text;
+  });
   placeInfoTooltip(popup, button);
 }
 

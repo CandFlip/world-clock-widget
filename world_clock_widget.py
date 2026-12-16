@@ -39,7 +39,7 @@ except ImportError:
 
 
 APP_TITLE = "World Clock Connect"
-APP_VERSION = "v1.1.206"
+APP_VERSION = "v1.1.217"
 APP_DIR_NAME = "WorldClockWidget"
 ROADMAP_URL = "https://world-clock-next.uuuraaaaa.workers.dev"
 MIN_WIDGET_HEIGHT = 640

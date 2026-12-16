@@ -3,6 +3,14 @@ const quickAlarmIcon = `<svg class="quick-alarm-glyph" viewBox="0 0 24 24" fill=
 const cityReminderIcon = `<svg class="city-reminder-glyph" viewBox="0 0 14 14" fill="currentColor" stroke="currentColor" stroke-width="1" stroke-linejoin="round" aria-hidden="true" focusable="false"><path class="alarm-bells" d="M.5 3A2.5 2.5 0 0 1 3 .5L4 1.5 1.5 4ZM11 .5A2.5 2.5 0 0 1 13.5 3L12.5 4 10 1.5Z"/><circle cx="7" cy="8" r="5.5"/><path class="alarm-hands" d="M7 4V8H11" fill="none" stroke="#0b0e14" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const quickChevronIcon = `<svg class="quick-chevron-glyph" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m3 6 5 5 5-5"/></svg>`;
 const copyIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="11" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h2"/></svg>`;
+const versionIcon = `<svg aria-hidden="true" width="16" height="16" viewBox="0 0 48 48">
+  <g fill="none" stroke-width="6">
+    <circle cx="24" cy="24" r="21" fill="#7c5cfc" stroke="#ffb72b"/>
+    <path stroke="#4a5060" d="M40.08693 37.49854A21 21 0 0 1 3.07991 25.83027"/>
+    <path stroke="#20d58b" d="M4.96754 15.12502A21 21 0 0 1 43.73355 16.81758"/>
+    <path transform="translate(-1.025505 3.075)" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" d="M15.3989 17.97745L24 24L34.65211 17.85"/>
+  </g>
+</svg>`;
 const checkUpdateIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.8 9A7 7 0 0 1 18 6.8L20 12M4 12l2 5.2A7 7 0 0 0 18.2 15"/></svg>`;
 const downloadUpdateIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 17v3h16v-3"/></svg>`;
 const meetingOutlineSvg = `<svg class="meeting-outline" aria-hidden="true" focusable="false"><rect/></svg>`;
@@ -54,10 +62,15 @@ const updateCheckPeriod = 24 * 60 * 60 * 1000;
 let offset = 0;
 let quickAtNowOpen = false;
 let meetingMode = false;
+// Search scope is stable while scrubbing. Selection drives outlines and copy.
+let meetingCandidates = new Set();
+const meetingPinned = new Set();
+// A temporary selection leaves both automatic candidates and manual pins intact.
+// An empty set is still an active override. Only null restores normal selection.
+let meetingAllSelection = null;
 let meetingSelected = new Set();
 let meetingResult = null;
 let meetingEarlier = null;
-let meetingShowingEarlier = false;
 let meetingWindowCache = {key:'', minutes:0};
 let liveOffset = null;
 let pendingLead = null;
@@ -420,12 +433,15 @@ function epochAt(value, zone) {
   return guess;
 }
 
-function referenceTimestamp() {
-  if (offset === 0) return Date.now();
+function timelineAnchor(now = Date.now()) {
   const zone = baseZone();
-  const parts = zonedParts(new Date(), zone);
+  const parts = zonedParts(new Date(now), zone);
   const wholeHour = `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:00`;
-  return epochAt(wholeHour, zone) + offset * 36e5;
+  return epochAt(wholeHour, zone);
+}
+
+function referenceTimestamp() {
+  return offset === 0 ? Date.now() : timelineAnchor() + offset * 36e5;
 }
 
 function until(target, now = Date.now()) {
@@ -525,13 +541,22 @@ function scheduleIsValid(value) {
   return relative[1] > 0 && relative[2] > relative[1] && relative[3] > relative[2];
 }
 
-function availabilityAt(schedule, minute) {
+function scheduleBounds(schedule) {
   const normalized = normalizeSchedule(schedule);
   const start = minuteOfDay(normalized.okayStart);
-  const position = (minute - start + 1440) % 1440;
+
   const workingStart = (minuteOfDay(normalized.workingStart) - start + 1440) % 1440;
   const workingEnd = (minuteOfDay(normalized.workingEnd) - start + 1440) % 1440;
   const dndStart = (minuteOfDay(normalized.dndStart) - start + 1440) % 1440;
+  return {start, workingStart, workingEnd, dndStart};
+}
+
+function availabilityAt(schedule, minute) {
+  return availabilityWithin(scheduleBounds(schedule), minute);
+}
+
+function availabilityWithin({start, workingStart, workingEnd, dndStart}, minute) {
+  const position = (minute - start + 1440) % 1440;
   if (position < workingStart) return 'okay';
   if (position < workingEnd) return 'working';
   if (position < dndStart) return 'okay';
@@ -552,9 +577,13 @@ function baseSchedule() {
 }
 
 const meetingLengthMinutes = 30;
-function meetingMembers() {
-  const members = config.timezones.filter(key => meetingSelected.has(key)).map(key => ({key, zone:zoneOf(key), schedule:scheduleFor(key)}));
-  if (meetingSelected.has(baseScheduleKey)) members.unshift({key:baseScheduleKey, zone:baseZone(), schedule:baseSchedule()});
+function meetingKeys() {
+  return [baseScheduleKey, ...config.timezones];
+}
+
+function meetingMembers(keys = meetingSelected) {
+  const members = config.timezones.filter(key => keys.has(key)).map(key => ({key, zone:zoneOf(key), schedule:scheduleFor(key)}));
+  if (keys.has(baseScheduleKey)) members.unshift({key:baseScheduleKey, zone:baseZone(), schedule:baseSchedule()});
   return members;
 }
 
@@ -565,13 +594,35 @@ function copyTimeMembers() {
   ];
 }
 
+// Reuse the formatter across searches, slider updates and the one-minute rail samples.
+const meetingClocks = new Map();
+function meetingMinute(at, zone) {
+  let clock = meetingClocks.get(zone);
+  if (!clock) {
+    try {
+      clock = new Intl.DateTimeFormat('en-GB', {timeZone:zone, hour:'2-digit', minute:'2-digit', hourCycle:'h23'});
+    } catch { return meetingMinute(at, 'UTC'); }
+    meetingClocks.set(zone, clock);
+  }
+  const time = clock.format(at);
+  return Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+}
+
+function meetingComfort(at, member) {
+  if (member.bounds) {
+    const minute = member.changes ? meetingMinute(at, member.zone)
+      : (member.start + Math.floor((at - member.origin) / 60000)) % 1440;
+    return availabilityWithin(member.bounds, minute);
+  }
+  return availabilityAt(member.schedule, meetingMinute(at, member.zone));
+}
+
 function meetingQuality(at, members, durationMinutes = meetingLengthMinutes) {
   let yellow = 0;
   for (const member of members) {
     let memberYellow = false;
     for (let minute = 0; minute < durationMinutes; minute += 15) {
-      const local = localMinute(new Date(at + minute * 60000), member.zone);
-      const availability = availabilityAt(member.schedule, local);
+      const availability = meetingComfort(at + minute * 60000, member);
       if (availability === 'dnd') return null;
       if (availability === 'okay') memberYellow = true;
     }
@@ -613,102 +664,210 @@ function meetingDurationText(minutes) {
   return [hours ? `${hours} ${word}` : '', rest ? `${rest} мин` : ''].filter(Boolean).join(' ');
 }
 
+// One person in acceptable hours costs as much as one hour into quiet time.
+// Compare only after minimizing the number of people in quiet time.
+function compareMeetingFallback(a, b, balance = true) {
+  const cost = balance ? a.penalty - b.penalty + (a.yellow - b.yellow) * 60 : 0;
+  // For equal costs prefer the shallower quiet-hour intrusion.
+  return a.red - b.red || cost || (balance ? a.penalty - b.penalty : 0) ||
+    a.yellow - b.yellow || a.penalty - b.penalty ||
+    b.duration - a.duration || a.at - b.at;
+}
+
+// Resolve the offset once for each window unless it crosses a clock change.
+function meetingClock(member, origin) {
+  const start = meetingMinute(origin, member.zone);
+  const changes = start !== meetingMinute(origin + 86400000, member.zone);
+  return {...member, origin, start, changes, bounds:scheduleBounds(member.schedule)};
+}
+
+function betterMixedWindow(current, candidate) {
+  if (!current || candidate.yellow < current.yellow ||
+      (candidate.yellow === current.yellow && candidate.duration > current.duration) ||
+      (candidate.yellow === current.yellow && candidate.duration === current.duration && candidate.at < current.at))
+    return candidate;
+  return current;
+}
+
 function findMeetingTimes(members, now = Date.now()) {
   if (members.length < 2) return {best:null, earlier:null};
-  let green = null, mixed = null;
-  const step = 15 * 60000, duration = meetingLengthMinutes * 60000;
-  for (let at = Math.ceil(now / step) * step; at + duration <= now + 24 * 3600000; at += step) {
-    const yellow = meetingQuality(at, members);
-    if (yellow === 0 && !green) green = {at, yellow};
-    else if (yellow !== null && yellow > 0 && !mixed) mixed = {at, yellow};
-    if (green && mixed) break;
+  // Score only slider stops. Still sample between them for fractional schedules.
+  const step = 15 * 60000, anchor = timelineAnchor(now);
+  const first = anchor + Math.ceil((now - anchor) / 36e5) * 36e5;
+  const slots = Math.floor((now + 24 * 3600000 - first) / step);
+  const span = meetingLengthMinutes / 15;
+  const clocks = members.map(member => ({...meetingClock(member, first), run:0, work:0}));
+  let green = null, mixed = null, shortGreen = null, shortMixed = null, fallback = null, mostWorking = null;
+  // Scan backwards so each city knows how long its current window lasts.
+  for (let i = slots - 1; i >= 0; --i) {
+    const at = first + i * step;
+    let red = 0, yellow = 0, penalty = 0, run = Infinity, work = Infinity;
+    for (const city of clocks) {
+      const minute = city.changes ? meetingMinute(at, city.zone) : (city.start + i * 15) % 1440;
+      const state = availabilityWithin(city.bounds, minute);
+      city.run = state === 'dnd' ? 0 : city.run + 1;
+      city.work = state === 'working' ? city.work + 1 : 0;
+      if (!city.run) {
+        red++;
+        const position = (minute - city.bounds.start + 1440) % 1440;
+        penalty += Math.min(position - city.bounds.dndStart, 1440 - position);
+      } else {
+        if (!city.work) yellow++;
+        run = Math.min(run, city.run);
+        work = Math.min(work, city.work);
+      }
+    }
+    if (i % 4 !== 0) continue;
+    if (!red) {
+      if (!yellow) shortGreen = {at, yellow};
+      else shortMixed = betterMixedWindow(shortMixed, {at, yellow, duration:run});
+      if (work >= span) {
+        green = {at, yellow:0};
+        // Descending scan: only earlier compromises belong on the switch.
+        mixed = null;
+      } else if (run >= span) {
+        mixed = betterMixedWindow(mixed, {at, yellow:clocks.filter(city => city.work < span).length, duration:run});
+      }
+    } else if (red < clocks.length) {
+      const duration = yellow ? run : work;
+      const candidate = {at, red, yellow, penalty, duration};
+      if (!mostWorking || compareMeetingFallback(candidate, mostWorking, false) < 0) mostWorking = candidate;
+      if (!fallback || compareMeetingFallback(candidate, fallback) < 0) fallback = candidate;
+    }
   }
-  return {best:green || mixed, earlier:green && mixed && mixed.at < green.at ? mixed : null};
+  const best = green || mixed || shortGreen || shortMixed;
+  if (!best) {
+    const alternative = mostWorking && mostWorking.yellow < fallback.yellow ? mostWorking : null;
+    return {best:fallback, earlier:null, alternative};
+  }
+  return {best, earlier:green && mixed && mixed.at < green.at ? mixed : null};
 }
 
 function meetingOffsetAt(at) {
-  const zone = baseZone(), parts = zonedParts(new Date(), zone);
-  const hour = epochAt(`${parts.year}-${parts.month}-${parts.day}T${parts.hour}:00`, zone);
-  return clamp(Math.round((at - hour) / 900000) / 4, 0, 24);
+  return clamp(Math.round((at - timelineAnchor()) / 36e5), 0, 24);
 }
 
-function meetingStatusText() {
-  const count = meetingMembers().length;
-  if (count < 2) return lang() === 'ru' ? 'Выберите минимум два времени' : 'Choose at least two clocks';
-  if (!meetingResult) return lang() === 'ru' ? 'Нет общего времени в ближайшие 24 ч' : 'No shared time in the next 24 h';
-  const at = referenceTimestamp(), members = meetingMembers();
-  const quality = meetingQuality(at, members, 15), minutes = meetingWindowMinutes(at, members);
-  if (!minutes) return lang() === 'ru' ? 'Нет окна' : 'No window';
-  const prefix = quality ? (lang() === 'ru' ? 'Можно связаться' : 'Okay to contact') : (lang() === 'ru' ? 'Все в рабочее время' : 'All within working hours');
+function refreshMeetingSelection(at) {
+  if (meetingAllSelection !== null) {
+    meetingSelected = new Set(meetingKeys().filter(key => meetingAllSelection.has(key)));
+    return;
+  }
+  const participants = meetingMembers(meetingCandidates);
+  meetingSelected = new Set(participants
+    .filter(member => meetingPinned.has(member.key) || meetingComfort(at, member) !== 'dnd')
+    .map(member => member.key));
+}
+
+function meetingPeriod(at, selected) {
+  // Manually included quiet-hour cities are copied but do not shorten the rail.
+  const members = selected.filter(member => meetingComfort(at, member) !== 'dnd')
+    .map(member => meetingClock(member, at));
+  const minutes = members.length >= 2 ? meetingWindowMinutes(at, members) : 0;
+  const quality = minutes ? meetingQuality(at, members, 15) : null;
+  // The rail, duration and option highlight share the same availability check.
+  const choice = quality === null ? null :
+    quality > (meetingResult?.red ? meetingResult.yellow : 0) ? 'horizon' : 'sun';
+  return {at, members, minutes, yellow:!!quality, choice};
+}
+
+function meetingStatusText(period = meetingPeriod(referenceTimestamp(), meetingMembers())) {
+  const {at, minutes, yellow} = period;
+  if (!minutes) return '';
+  const prefix = yellow ? (lang() === 'ru' ? 'Можно связаться' : 'Okay to contact') : (lang() === 'ru' ? 'Все в рабочее время' : 'All within working hours');
   return `${prefix} · ${timeAt(new Date(at), baseZone())} · ${meetingDurationText(minutes)}`;
 }
 
-function syncMeetingChoiceToOffset() {
-  if (!meetingMode || !meetingEarlier || !meetingResult) return;
-  const quality = meetingQuality(referenceTimestamp(), meetingMembers(), 15);
-  if (quality !== null) meetingShowingEarlier = quality > 0;
+function meetingOptionsHtml() {
+  const ru = lang() === 'ru';
+  const group = ru ? 'Варианты времени' : 'Time options';
+  return `<div id="meetingEarlier" class="period-switch" role="group" aria-label="${group}">
+    <i class="period-thumb" aria-hidden="true"></i>
+    <button type="button" data-choice="sun">${sunIcon}</button>
+    <button type="button" data-choice="horizon">${horizonIcon}</button>
+  </div>`;
 }
 
 function updateMeetingUI() {
   document.body.classList.toggle('meeting-mode', meetingMode);
+  const all = $('#meetingAll');
+  if (all) {
+    const active = meetingAllSelection !== null;
+    all.hidden = !meetingMode;
+    all.setAttribute('aria-checked', String(active));
+    all.title = active
+      ? (lang() === 'ru' ? 'Вернуть прежний выбор' : 'Restore previous selection')
+      : (lang() === 'ru' ? 'Временно выбрать все часы' : 'Temporarily select all clocks');
+  }
   const button = $('#meetingToggle');
   if (button) { button.classList.toggle('active', meetingMode); button.setAttribute('aria-pressed', String(meetingMode)); }
+  const selectedAt = meetingMode ? referenceTimestamp() : null;
+  if (meetingMode) refreshMeetingSelection(selectedAt);
   const copy = $('#meetingCopy');
   if (copy) copy.disabled = copyTimeMembers().length === 0;
+  const period = meetingMode ? meetingPeriod(selectedAt, meetingMembers()) : null;
   const status = $('#meetingStatus');
   if (status) {
     status.hidden = !meetingMode;
     if (meetingMode) {
-      const at = referenceTimestamp(), members = meetingMembers();
-      const minutes = meetingResult && members.length >= 2 ? meetingWindowMinutes(at, members) : 0;
-      const yellow = !!meetingQuality(at, members, 15);
-      const markup = `${minutes ? `<span class="meeting-period-icon">${yellow ? horizonIcon : sunIcon}</span><span class="meeting-duration">${esc(meetingDurationText(minutes))}</span>` : `<span class="meeting-message">${esc(meetingStatusText())}</span>`}${meetingEarlier ? `<button id="meetingEarlier" class="period-switch" type="button" role="switch"><i class="period-thumb"></i><span>${sunIcon}</span><span>${horizonIcon}</span></button>` : ''}${config.timezones.some(key => !meetingSelected.has(key)) ? `<button id="meetingAll" type="button">${lang() === 'ru' ? 'Все' : 'All'}</button>` : ''}`;
+      const {minutes, yellow} = period;
+      const label = meetingDurationText(minutes);
+      const markup = `${minutes ? `<span class="meeting-period-icon">${yellow ? horizonIcon : sunIcon}</span><span class="meeting-duration">${esc(label)}</span>` : ''}${meetingEarlier ? meetingOptionsHtml() : ''}`;
       // Keep the switch node alive while only the selected state changes, so its thumb can animate.
       if (status.dataset.markup !== markup) {
         const previous = $('#meetingEarlier');
-        const focused = previous && document.activeElement === previous;
+        const focused = previous?.contains(document.activeElement) ? document.activeElement : null;
         status.innerHTML = markup;
         if (previous && $('#meetingEarlier')) $('#meetingEarlier').replaceWith(previous);
-        if (focused) previous.focus({preventScroll:true});
+        if (focused && previous.isConnected) focused.focus({preventScroll:true});
         status.dataset.markup = markup;
       }
       status.classList.toggle('period-yellow', yellow);
-      status.title = meetingStatusText();
+      status.title = meetingStatusText(period);
       const periodSwitch = $('#meetingEarlier');
       if (periodSwitch) {
         periodSwitch.getBoundingClientRect();
-        periodSwitch.classList.toggle('earlier', meetingShowingEarlier);
-        periodSwitch.setAttribute('aria-checked', String(meetingShowingEarlier));
-        periodSwitch.setAttribute('aria-label', lang() === 'ru' ? 'Более раннее время' : 'Earlier time');
-        periodSwitch.title = meetingShowingEarlier ? (lang() === 'ru' ? 'Выбрать лучшее время' : 'Choose the best time') : (lang() === 'ru' ? 'Выбрать более раннее время' : 'Choose an earlier time');
+        periodSwitch.classList.toggle('neutral', period.choice === null);
+        periodSwitch.classList.toggle('earlier', period.choice === 'horizon');
+        const ru = lang() === 'ru';
+        const labels = meetingResult?.red
+          ? [ru ? 'Больше участников в рабочее время' : 'More people in working hours', ru ? 'Компромисс' : 'Balanced time']
+          : [ru ? 'Лучшее время' : 'Best time', ru ? 'Более раннее время' : 'Earlier time'];
+        periodSwitch.querySelectorAll('button').forEach((option, index) => {
+          const target = option.dataset.choice === 'sun' ? meetingResult : meetingEarlier;
+          option.title = `${labels[index]} · ${timeAt(new Date(target.at), baseZone())}`;
+          option.setAttribute('aria-label', option.title);
+          option.setAttribute('aria-pressed', String(period.choice === option.dataset.choice));
+          option.onclick = () => setOffset(meetingOffsetAt(target.at));
+        });
       }
       const duration = status.querySelector('.meeting-duration');
-      if (duration) duration.textContent = meetingDurationText(minutes);
+      if (duration) duration.textContent = label;
       if (duration && status.scrollWidth > status.clientWidth + 1) {
-        duration.textContent = lang() === 'ru' ? meetingDurationText(minutes).replace(/час(?:а|ов)?/g, 'ч').replace('мин', 'м') : meetingDurationText(minutes).replace('min', 'm');
+        duration.textContent = lang() === 'ru' ? label.replace(/час(?:а|ов)?/g, 'ч').replace('мин', 'м') : label.replace('min', 'm');
       }
     }
-    const all = $('#meetingAll');
-    if (all) all.onclick = () => { meetingSelected = new Set(config.timezones); recalculateMeeting(); };
-    const periodSwitch = $('#meetingEarlier');
-    if (periodSwitch) periodSwitch.onclick = () => {
-      meetingShowingEarlier = !meetingShowingEarlier;
-      setOffset(meetingOffsetAt((meetingShowingEarlier ? meetingEarlier : meetingResult).at));
-      updateMeetingUI();
-    };
   }
-  $('#baseClock')?.classList.toggle('meeting-selected', meetingSelected.has(baseScheduleKey));
-  $$('.city-card').forEach(card => {
-    card.classList.toggle('meeting-selected', meetingSelected.has(card.dataset.zone));
+  function updateOutline(card, key) {
+    if (!card) return;
+    card.classList.toggle('meeting-selected', meetingSelected.has(key));
+    if (!meetingMode) { delete card.dataset.comfort; return; }
+    const base = key === baseScheduleKey;
+    const state = meetingComfort(selectedAt, {zone:base ? baseZone() : zoneOf(key),
+      schedule:base ? baseSchedule() : scheduleFor(key)});
+    if (card.dataset.comfort !== state) card.dataset.comfort = state;
+  }
+  updateOutline($('#baseClock'), baseScheduleKey);
+  $$('[data-city]').forEach(card => {
+    updateOutline(card, card.dataset.zone);
     const remove = card.querySelector('.delete');
     if (remove) { remove.inert = meetingMode; remove.setAttribute('aria-hidden', String(meetingMode)); }
   });
   const rail = $('#meetingRange');
   if (rail) {
-    const minutes = meetingMode && meetingResult ? meetingWindowMinutes(referenceTimestamp(), meetingMembers()) : 0;
+    const minutes = period?.minutes || 0;
     rail.hidden = !minutes;
     if (!rail.hidden) {
-      rail.style.background = meetingRangeGradient(referenceTimestamp(), meetingMembers(), minutes);
+      rail.style.background = meetingRangeGradient(period.at, period.members, minutes);
       rail.style.left = `${offset / 24 * 100}%`;
       rail.style.width = `${minutes / (24 * 60) * 100}%`;
     }
@@ -736,28 +895,59 @@ function meetingRangeGradient(at, members, minutes) {
   return gradient;
 }
 
-function recalculateMeeting() {
-  const found = findMeetingTimes(meetingMembers());
-  meetingResult = found.best;
-  meetingEarlier = found.earlier;
-  meetingShowingEarlier = false;
-  if (meetingResult) setOffset(meetingOffsetAt(meetingResult.at));
-  updateMeetingUI();
+function recalculateMeeting(move = true) {
+  const found = findMeetingTimes(meetingMembers(meetingAllSelection ?? meetingCandidates));
+  // Keep the sun on the left and the compromise on the right even when
+  // the compromise comes later and is the initial suggestion.
+  meetingResult = found.alternative || found.best;
+  meetingEarlier = found.alternative ? found.best : found.earlier;
+  if (move && found.best) setOffset(meetingOffsetAt(found.best.at));
+  else {
+    refreshMeetingSelection(referenceTimestamp());
+    updateMeetingUI();
+  }
 }
 
 function toggleMeeting() {
   meetingMode = !meetingMode;
-  meetingSelected = meetingMode ? new Set(config.timezones) : new Set();
-  meetingResult = null; meetingEarlier = null; meetingShowingEarlier = false;
+  meetingAllSelection = null;
+  meetingCandidates = new Set(meetingMode ? meetingKeys() : []);
+  meetingPinned.clear();
+  meetingSelected.clear();
+  meetingResult = null; meetingEarlier = null;
   expandedBase = false; expandedCityKey = null;
   applyExpandedBaseState(); applyExpandedCityState();
   updateQuickVisibility();
   if (meetingMode) recalculateMeeting(); else updateMeetingUI();
 }
 
+function toggleMeetingAll() {
+  if (!meetingMode) return;
+  meetingAllSelection = meetingAllSelection === null ? new Set(meetingKeys()) : null;
+  recalculateMeeting(false);
+}
+
 function toggleMeetingMember(key) {
-  if (meetingSelected.has(key)) meetingSelected.delete(key); else meetingSelected.add(key);
-  recalculateMeeting();
+  if (meetingAllSelection !== null) {
+    if (!meetingAllSelection.delete(key)) meetingAllSelection.add(key);
+    recalculateMeeting(false);
+    return;
+  }
+  const member = meetingMembers(new Set([key]))[0];
+  const quiet = meetingComfort(referenceTimestamp(), member) === 'dnd';
+  if (meetingSelected.has(key)) {
+    // Undo a manual quiet-hour inclusion without excluding it from future searches.
+    if (meetingPinned.delete(key) && quiet) {
+      updateMeetingUI();
+      return;
+    }
+    meetingCandidates.delete(key);
+    recalculateMeeting();
+    return;
+  }
+  meetingCandidates.add(key);
+  if (quiet) meetingPinned.add(key);
+  recalculateMeeting(!quiet);
 }
 
 function meetingCopyText(at = referenceTimestamp(), members = copyTimeMembers()) {
@@ -766,7 +956,8 @@ function meetingCopyText(at = referenceTimestamp(), members = copyTimeMembers())
     const name = member.key === baseScheduleKey
       ? `${lang() === 'ru' ? 'Моё время' : 'My time'} (${config.settings.top_clock_mode === 'auto' ? systemCities() : cityName(config.settings.manual_top_timezone)})`
       : `${cityContext(member.key).label ? `${cityContext(member.key).label} · ` : ''}${cityName(member.key)}`;
-    return `${copyDate(date, member.zone)} · ${timeAt(date, member.zone)} — ${name}`;
+    const marker = meetingMode ? {working:'🟢', okay:'🟡', dnd:'🔴'}[meetingComfort(at, member)] : '·';
+    return `${copyDate(date, member.zone)} ${marker} ${timeAt(date, member.zone)} — ${name}`;
   }).join('\n');
 }
 
@@ -984,11 +1175,14 @@ function render() {
     </div>
     <div class="city-section">
     <div class="cities" id="cities">
-      <h2 class="city-section-title cities-title">${t('cities')}</h2>
+      <div class="cities-heading">
+        <h2 class="city-section-title cities-title">${t('cities')}</h2>
+        <button id="meetingAll" class="meeting-all" type="button" role="switch" aria-checked="false" hidden>${lang() === 'ru' ? 'Все' : 'All'}<span aria-hidden="true"></span></button>
+      </div>
     </div>
     <button class="add" data-action="add">＋ &nbsp; ${t('add')}</button>
     </div>
-    <div class="footer"><button class="version-button" id="versionButton" type="button">${esc(version)}</button><button class="update-button context-token" id="updateButton" type="button">${checkUpdateIcon}</button><button class="whats-next" data-action="whats-next">${t('whatsNext')}</button></div>
+    <div class="footer"><button class="version-button" id="versionButton" type="button">${versionIcon}${esc(version)}</button><button class="update-button context-token" id="updateButton" type="button">${checkUpdateIcon}</button><button class="whats-next" data-action="whats-next">${t('whatsNext')}</button></div>
   </div>`;
   renderCities();
   renderAlarms();
@@ -1230,6 +1424,7 @@ function bindMain() {
     toggleQuickAtNow();
   };
   $('#meetingToggle').onclick = toggleMeeting;
+  $('#meetingAll').onclick = toggleMeetingAll;
   $('#meetingCopy').onclick = () => {
     if (!copyTimeMembers().length) return;
     send(`copyText\n${meetingCopyText()}`);
@@ -1293,9 +1488,9 @@ function bindMain() {
 }
 
 function setOffset(value) {
-  offset = clamp(Math.round(value * 4) / 4, 0, 24);
+  offset = clamp(Math.round(value), 0, 24);
+  if (meetingMode) refreshMeetingSelection(referenceTimestamp());
   if (pendingLead !== null) pendingLead = null;
-  syncMeetingChoiceToOffset();
   updateQuickVisibility();
   updateDynamic();
   if (meetingMode) updateMeetingUI();
@@ -1305,10 +1500,12 @@ function resetTimeline() {
   liveOffset = null;
   quickAtNowOpen = false;
   meetingMode = false;
+  meetingAllSelection = null;
+  meetingCandidates.clear();
+  meetingPinned.clear();
   meetingSelected.clear();
   meetingResult = null;
   meetingEarlier = null;
-  meetingShowingEarlier = false;
   setOffset(0);
   updateMeetingUI();
 }
@@ -1317,8 +1514,11 @@ function toggleQuickAtNow() {
   if (offset !== 0) return;
   if (meetingMode) {
     meetingMode = false;
+    meetingAllSelection = null;
+    meetingCandidates.clear();
+    meetingPinned.clear();
     meetingSelected.clear();
-    meetingResult = null; meetingEarlier = null; meetingShowingEarlier = false;
+    meetingResult = null; meetingEarlier = null;
     quickAtNowOpen = false;
     updateMeetingUI();
     updateQuickVisibility();
@@ -1659,8 +1859,8 @@ function featureGuideItems() {
   [
     "meeting",
     "Найти время для созвона",
-    "Раскройте быстрые напоминания через [[quick]] и нажмите «Удобно всем» [[meeting]].\nВсе города уже участвуют. Нажмите карточку, чтобы исключить город; ещё раз — вернуть. Чтобы учесть своё время, нажмите большие часы.\nНажмите [[copy]] справа от [[meeting]] и вставьте текст в чат: каждый увидит время встречи для своего города.",
-    "Для двух и более участников ищется общее окно от 30 минут в ближайшие 24 часа. Если есть более ранний вариант, появится [[periodSwitch]]: солнце — лучшее время, закат — более раннее. Жёлтые часы согласуйте с участниками. Для выхода нажмите [[meeting]] снова."
+    "Раскройте быстрые напоминания через [[quick]] и нажмите «Удобно всем» [[meeting]].\nПри движении ползунка доступные города выделяются сплошной линией. Нажмите карточку, чтобы исключить город из поиска или добавить его даже ночью. Большие часы участвуют сразу. Включите «Все» у заголовка «Города», чтобы временно выбрать все часы. Выключите, чтобы вернуть прежний выбор.\nНажмите [[copy]] справа от [[meeting]] и вставьте текст в чат: каждый увидит время встречи для своего города.",
+    "Поиск предлагает время с шагом в час. Рядом с [[periodSwitch]] показано, сколько времени остаётся у выделенных городов в рабочей или допустимой зоне. Если общего окна нет, обе иконки серые. Нажмите нужную, чтобы перейти к предложенному времени. Для выхода нажмите [[meeting]] снова."
   ],
   [
     "meetingCopy",
@@ -1768,8 +1968,8 @@ function featureGuideItems() {
   [
     "meeting",
     "Find a time to call",
-    "Open quick reminders with [[quick]] and press “Good for all” [[meeting]].\nAll cities are included. Click a card to exclude that city; click again to include it. Click the large clock to include your own time.\nPress [[copy]] beside [[meeting]] and paste into chat so everyone sees their local meeting time.",
-    "For two or more participants, the widget finds at least 30 shared minutes in the next 24 hours. If an earlier option exists, [[periodSwitch]] appears: sun means best, sunset means earlier. Check yellow hours with participants. Press [[meeting]] again to exit."
+    "Open quick reminders with [[quick]] and press “Good for all” [[meeting]].\nAs you move the slider, available cities get a solid outline. Click a card to exclude a city from the search or include it even at night. The large clock participates by default. Turn on All next to Cities to temporarily select every clock. Turn it off to restore your previous selection.\nPress [[copy]] beside [[meeting]] and paste into chat so everyone sees their local meeting time.",
+    "Suggestions use whole hours. The duration beside [[periodSwitch]] shows how much time the selected cities in working or acceptable hours share. Both icons turn gray when no time is shared. Select either icon to jump to its suggested time. Press [[meeting]] again to exit."
   ],
   [
     "meetingCopy",
@@ -1875,7 +2075,7 @@ function guideControls() {
     base: ['[data-city-action=base]', `<button>${t('makeBase')}</button>`, t('makeBase'), 'card-actions'],
     replace: ['[data-city-action=replace]', `<button>${t('changeCity')}</button>`, t('changeCity'), 'card-actions'],
     update: ['#updateButton', `<button class="update-button">${checkUpdateIcon}</button>`, ru ? 'Проверить обновления' : 'Check for updates'],
-    version: ['#versionButton', `<button class="version-button">${esc(version)}</button>`, ru ? 'Номер версии' : 'Version number'],
+    version: ['#versionButton', `<button class="version-button">${versionIcon}${esc(version)}</button>`, ru ? 'Номер версии' : 'Version number'],
     scheduleDefault: ['#useDefaultSwitch', `<button class="switch on"></button>`, t('useDefault')],
     defaultScale: ['#interfaceScaleDefaultSwitch', `<button class="switch ${config.settings.interface_scale_default ? 'on' : ''}"></button>`, ru ? 'Масштаб по умолчанию' : 'Default interface scale'],
     working: ['', `<span class="guide-period working">${availabilityGlyph('working')}</span>`, ru ? 'Рабочее время' : 'Working hours'],

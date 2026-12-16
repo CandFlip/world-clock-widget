@@ -69,7 +69,7 @@ constexpr UINT_PTR kTickTimer = 1;
 constexpr UINT_PTR kUiReadyTimer = 2;
 constexpr UINT_PTR kTrayRetryTimer = 3;
 #ifndef WORLD_CLOCK_BUILD_VERSION
-#define WORLD_CLOCK_BUILD_VERSION L"v1.1.206"
+#define WORLD_CLOCK_BUILD_VERSION L"v1.1.217"
 #endif
 constexpr wchar_t kVersion[] = WORLD_CLOCK_BUILD_VERSION;
 constexpr wchar_t kSyncCredentialTarget[] = L"WorldClockWidget/PhoneSync";
@@ -1174,7 +1174,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
             logStartup(L"No global shortcut registered");
     }
     g_tray.cbSize=sizeof(g_tray); g_tray.hWnd=g_window; g_tray.uID=1; g_tray.uFlags=NIF_MESSAGE|NIF_ICON|NIF_TIP;
-    g_tray.uCallbackMessage=kTrayMessage; g_tray.hIcon=appSmallIcon; wcscpy_s(g_tray.szTip,L"World Clock Connect");
+    const auto trayIcon=static_cast<HICON>(LoadImageW(instance,MAKEINTRESOURCEW(102),IMAGE_ICON,
+        GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),LR_SHARED));
+    if(!trayIcon) logStartup(L"Tray icon fallback");
+    g_tray.uCallbackMessage=kTrayMessage; g_tray.hIcon=trayIcon ? trayIcon : appSmallIcon; wcscpy_s(g_tray.szTip,L"World Clock Connect");
     if(g_startedByWindows) SetTimer(g_window,kTrayRetryTimer,500,nullptr);
     else retryTrayIcon();
 #endif

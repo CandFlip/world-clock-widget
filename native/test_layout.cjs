@@ -130,8 +130,13 @@ async function connect() {
           pass &&= !!popup && popup.textContent.includes('Осталось 3:00') &&
             popup.textContent.includes('Осталось 2:00') && !popup.textContent.includes('Осталось 0:30');
           pass &&= popup.getBoundingClientRect().width<=280;
+          const blocks=popup.querySelectorAll('.tooltip-block');
+          pass &&= blocks.length===2 && getComputedStyle(blocks[0]).borderTopWidth==='0px' &&
+            getComputedStyle(blocks[1]).borderTopWidth==='1px' &&
+            Array.from(blocks).every(block=>block.textContent.includes('Осталось'));
           now+=1000;
           renderAlarms();
+          pass &&= blocks[1].isConnected;
           pass &&= document.querySelector('#reminderTooltip')===popup &&
             popup.textContent.includes('Осталось 1:59') && popup.textContent.includes('Осталось 2:59');
           basePin.dispatchEvent(new MouseEvent('mouseleave'));
@@ -230,7 +235,10 @@ async function connect() {
         const shiftedRight=!!card.querySelector('.city-alarm-right');
         const shiftedVisible=card.querySelectorAll('.city-alarm-pin').length;
         card.querySelector('.city-alarm-left').dispatchEvent(new MouseEvent('mouseenter'));
-        const leftTooltip=document.querySelector('#reminderTooltip')?.textContent;
+        const single=document.querySelector('#reminderTooltip');
+        const leftTooltip=single?.textContent;
+        if (single.children.length!==1 || getComputedStyle(single.firstElementChild).borderTopWidth!=='0px')
+          throw new Error('Unexpected divider for one reminder');
         card.querySelector('.city-alarm-left').dispatchEvent(new MouseEvent('mouseleave'));
         offset=0; updateDynamic();
         const result={sameVisibleSize,groupCount,groupOpensList,longHands,partsFit,bellsVisible,rightAngle,sunMarkerUnchanged,bandCentered,exactPositions,filled,lightFilled,noLinks,unclipped,badgeFramed,shiftedLeft,shiftedRight,shiftedVisible,leftTooltip,untilVisible,dialHeight:dial.height,dialWidth:dial.width,originalHeight,stablePin,heightStable:height===card.getBoundingClientRect().height, pins:card.querySelectorAll('.city-alarm-pin').length,future:future.textContent,tooltip,tooltipFits,rows,remaining,deleted:!reminders.entries.some(entry=>entry.id==='layout-alarm-0')};
@@ -620,7 +628,7 @@ async function connect() {
         const switchNode = document.querySelector('#meetingEarlier');
         if (!switchNode) throw Error('Expected both meeting options');
         const before = getComputedStyle(switchNode.querySelector('.period-thumb')).transform;
-        switchNode.click();
+        switchNode.querySelector('[data-choice=horizon]').click();
         const thumb = document.querySelector('.period-thumb');
         getComputedStyle(thumb).transform;
         const transition = thumb.getAnimations().find(animation => animation.transitionProperty === 'transform');
@@ -633,15 +641,15 @@ async function connect() {
         const during = getComputedStyle(thumb).transform;
         if (transition) transition.finish();
         const end = getComputedStyle(thumb).transform;
-        const sunBounds = document.querySelector('.period-switch span:first-of-type svg g').getBBox();
-        const horizonGroup = document.querySelector('.period-switch span:last-of-type svg g');
+        const sunBounds = document.querySelector('.period-switch button:first-of-type svg g').getBBox();
+        const horizonGroup = document.querySelector('.period-switch button:last-of-type svg g');
         const horizonBounds = horizonGroup.getBBox();
         const result = {
           iconBoundsAligned:Math.abs(sunBounds.y-horizonBounds.y)<.01 && Math.abs(sunBounds.height-horizonBounds.height)<.01,
           visibleSunFraction:horizonGroup.firstElementChild.getBBox().height / 8,
           statusFits:status.scrollWidth <= status.clientWidth + 1,
           sameRow:Math.abs(status.getBoundingClientRect().top - header.getBoundingClientRect().top) < 3,
-          checked:document.querySelector('#meetingEarlier').getAttribute('aria-checked'),
+          checked:document.querySelector('#meetingEarlier [data-choice=horizon]').getAttribute('aria-pressed'),
           yellow:status.classList.contains('period-yellow'), before, during, end, reducedMotion, reveal,
           startAbsent:!status.querySelector('.meeting-start'),
           buttonGap:document.querySelector('.meeting-actions').getBoundingClientRect().left - status.getBoundingClientRect().right,
@@ -650,10 +658,10 @@ async function connect() {
           yellowColor:getComputedStyle(document.documentElement).getPropertyValue('--availability-okay').trim()
         };
         setOffset(meetingOffsetAt(meetingResult.at));
-        result.autoGreen = !meetingShowingEarlier && document.querySelector('#meetingEarlier').getAttribute('aria-checked') === 'false';
+        result.autoGreen = document.querySelector('#meetingEarlier [data-choice=horizon]').getAttribute('aria-pressed') === 'false';
         setOffset(meetingOffsetAt(meetingEarlier.at));
         result.rangeGradient = getComputedStyle(document.querySelector('#meetingRange')).backgroundImage;
-        result.autoYellow = meetingShowingEarlier && document.querySelector('#meetingEarlier').getAttribute('aria-checked') === 'true';
+        result.autoYellow = document.querySelector('#meetingEarlier [data-choice=horizon]').getAttribute('aria-pressed') === 'true';
         const savedWindowMinutes = meetingWindowMinutes;
         const edgeRange = document.querySelector('#meetingRange');
         try {
@@ -669,8 +677,7 @@ async function connect() {
         } finally { meetingWindowMinutes = savedWindowMinutes; }
         setOffset(16);
         const message = status.querySelector('.meeting-message');
-        result.noWindow = message?.textContent;
-        result.noWindowMuted = !!message && getComputedStyle(message).color === getComputedStyle(document.querySelector('.city-card .solar-glyph')).color;
+        result.noWindow = !message && !status.querySelector('.meeting-duration') && edgeRange.hidden;
         setOffset(meetingOffsetAt(meetingEarlier.at));
         toggleMeeting();
         getComputedStyle(summary).gridTemplateColumns;
@@ -712,8 +719,7 @@ async function connect() {
       assert.ok(meeting.rangeGradient.includes('rgb(67, 139, 103)') || meeting.rangeGradient.includes('rgb(93, 159, 123)'), 'shared window must contain the work-hour color');
       assert.ok(meeting.rangeGradient.includes('rgb(154, 124, 66)') || meeting.rangeGradient.includes('rgb(180, 148, 80)'), 'shared window must contain the acceptable-hour color');
       assert.ok(meeting.autoYellow, 'moving into contact hours should select the yellow switch state');
-      assert.equal(meeting.noWindow, 'Нет окна');
-      assert.ok(meeting.noWindowMuted, 'no-window text should use the neutral icon color');
+      assert.ok(meeting.noWindow);
       if (!meeting.reducedMotion) {
         assert.notEqual(meeting.during, meeting.before, 'switch should start animating');
         assert.notEqual(meeting.during, meeting.end, 'switch should animate through intermediate positions');
@@ -737,11 +743,197 @@ async function connect() {
       assert.equal(screens.settings.inset, screens.inset);
       assert.equal(screens.help.inset, screens.inset);
       assert.equal(screens.settings.titleSize, '16px');
-      assert.match(screens.help.body, /Чтобы учесть своё время/);
+      assert.match(screens.help.body, /Большие часы участвуют сразу/);
       assert.doesNotMatch(screens.help.body, /верхние часы добавьте отдельно/);
       if (process.env.LAYOUT_SCREENSHOT_DIR) {
         const shot = await send('Page.captureScreenshot', {format:'png',captureBeyondViewport:false});
         fs.writeFileSync(path.join(process.env.LAYOUT_SCREENSHOT_DIR, `period-${width}-${height}.png`), Buffer.from(shot.data,'base64'));
+      }
+      if (width === 360 || width === 390 || width === 1200) {
+        for (const light of [false,true]) {
+          const check = await send('Runtime.evaluate',{expression:`(() => {
+            const NativeDate = Date;
+            const now = NativeDate.parse('2026-12-15T15:29:00Z');
+            window.Date = class extends NativeDate {
+              constructor(...args) { super(...(args.length ? args : [now])); }
+              static now() { return now; }
+            };
+            closeModal();
+            config.settings.language = 'ru';
+            config.settings.top_clock_mode = 'manual';
+            config.settings.manual_top_timezone = 'Asia/Bangkok';
+            config.timezones = ['Asia/Vladivostok','Europe/Moscow','Asia/Yekaterinburg','Asia/Almaty','America/New_York'];
+            config.cityContext = {};
+            meetingMode = false;
+            render();
+            document.body.classList.toggle('light', ${light});
+            const start = performance.now();
+            toggleMeeting();
+            const ms = performance.now()-start;
+            const status = document.querySelector('#meetingStatus');
+            const cards = [...document.querySelectorAll('[data-city]')];
+            const conflict = status.textContent;
+            const fits = status.scrollWidth <= status.clientWidth+1;
+            const pick = () => document.querySelector('#meetingEarlier button[aria-pressed=false]').click();
+            const duration = () => status.querySelector('.meeting-duration')?.textContent;
+            const initialCopy = meetingCopyText();
+            const rail = document.querySelector('#meetingRange');
+            const startsMixed = !rail.hidden && cards[0].dataset.comfort==='dnd' &&
+              !cards[0].classList.contains('meeting-selected') && Number.isInteger(offset);
+            const accents = document.body.classList.contains('light')
+              ? {working:'rgb(32, 120, 73)', okay:'rgb(160, 104, 0)', dnd:'rgb(207, 34, 46)'}
+              : {working:'rgb(81, 183, 130)', okay:'rgb(223, 179, 79)', dnd:'rgb(248, 81, 73)'};
+            for (const card of [document.querySelector('#baseClock'), ...cards]) {
+              const line = getComputedStyle(card.querySelector('.meeting-outline rect'));
+              if (line.strokeOpacity !== '0.68' || line.stroke !== accents[card.dataset.comfort])
+                throw Error('Unexpected meeting accent: '+line.stroke+' at '+line.strokeOpacity);
+              if (card.classList.contains('meeting-selected') && !getComputedStyle(card).boxShadow.includes(line.stroke))
+                throw Error('Solid and dotted colors differ');
+            }
+            const initialAt = referenceTimestamp();
+            cards[0].click();
+            const pinned = referenceTimestamp()===initialAt && meetingCopyText().includes('🔴') &&
+              cards[0].classList.contains('meeting-selected') && parseInt(duration())===3;
+            cards[0].click();
+            const undo = referenceTimestamp()===initialAt && meetingCandidates.has('Asia/Vladivostok') &&
+              !meetingSelected.has('Asia/Vladivostok') && meetingCopyText()===initialCopy &&
+              meetingSelected.has(baseScheduleKey) && parseInt(duration())===3;
+            cards[0].click();
+            setOffset(offset+1);
+            const stillPinned = cards[0].classList.contains('meeting-selected');
+            cards[0].click();
+            const unpinnedAt = referenceTimestamp();
+            setOffset(meetingOffsetAt(Date.parse('2026-12-16T06:00:00Z')));
+            const automaticReturn = meetingSelected.has('Asia/Vladivostok');
+            cards[0].click();
+            const excludedAt = referenceTimestamp();
+            const excludedVlad = !meetingCandidates.has('Asia/Vladivostok') && excludedAt===initialAt && unpinnedAt===initialAt+36e5 && automaticReturn;
+            toggleMeeting();
+            toggleMeeting();
+            pick();
+            const working = duration();
+            const green = rail.style.background;
+            pick();
+            const back = duration();
+            pick();
+            const last = cards.at(-1);
+            const autoOff = !last.classList.contains('meeting-selected');
+            toggleMeetingMember('America/New_York');
+            const color = getComputedStyle(last).boxShadow;
+            toggleMeetingMember('America/New_York');
+            const excluded = getComputedStyle(last.querySelector('rect')).stroke;
+            const range = !rail.hidden && green === rail.style.background;
+            setOffset(meetingOffsetAt(Date.parse('2026-12-16T12:00:00Z')));
+            last.click();
+            const full = duration();
+            pick();
+            const early = duration();
+            const mixed = rail.style.background;
+            const lines = meetingCopyText().split('\\n').length;
+            setOffset(meetingOffsetAt(Date.parse('2026-12-16T12:00:00Z')));
+            const moved = last.dataset.comfort;
+            const explicitOff = !last.classList.contains('meeting-selected');
+            toggleMeetingMember('America/New_York');
+            setOffset(meetingOffsetAt(Date.parse('2026-12-16T12:00:00Z')));
+            const manual = duration();
+            setOffset(meetingOffsetAt(Date.parse('2026-12-16T04:00:00Z')));
+            const sameMixed = mixed === rail.style.background;
+            setOffset(meetingOffsetAt(Date.parse('2026-12-16T12:00:00Z')));
+            const autoOn = last.classList.contains('meeting-selected') && !cards[0].classList.contains('meeting-selected');
+            setOffset(meetingOffsetAt(Date.parse('2026-12-15T21:00:00Z')));
+            const pair = meetingSelected.size === 2 && !rail.hidden && meetingCopyText().split('\\n').length===2;
+            setOffset(meetingOffsetAt(Date.parse('2026-12-15T20:00:00Z')));
+            const one = meetingSelected.size === 1 && rail.hidden && !duration();
+            setOffset(meetingOffsetAt(Date.parse('2026-12-16T12:00:00Z')));
+            const previousAt = referenceTimestamp();
+            const allButton = document.querySelector('#meetingAll');
+            const checked = () => allButton.getAttribute('aria-checked') === 'true';
+            const position = () => document.querySelector('#meetingEarlier').getBoundingClientRect().left;
+            const x = position(), priorCopy = meetingCopyText();
+            allButton.click();
+            const all = meetingSelected.size===6 && referenceTimestamp()===previousAt && checked() &&
+              !allButton.hidden && position()===x;
+            pick();
+            const held = meetingSelected.size===6 && position()===x && checked();
+            const choose = id => document.querySelector('#meetingEarlier [data-choice='+id+']').click();
+            const goTo = hour => setOffset(meetingOffsetAt(Date.UTC(2026,11,15,hour+17)));
+            for (const [hour, choice] of [[1,'horizon'],[2,null],[3,null],[4,'horizon'],[2,null]]) {
+              goTo(hour);
+              const active = document.querySelector('#meetingEarlier [aria-pressed=true]');
+              if ((active?.dataset.choice ?? null)!==choice || position()!==x ||
+                  rail.hidden!==!choice || !!duration()!==!!choice) throw Error('Unexpected state at '+hour);
+              if (!choice && getComputedStyle(document.querySelector('#meetingEarlier .period-thumb')).visibility!=='hidden')
+                throw Error('Thumb visible without a shared period');
+            }
+            choose('sun');
+            choose('sun');
+            if (referenceTimestamp()!==Date.parse('2026-12-16T06:00Z')) throw Error('Sun must select 13:00');
+            goTo(2);
+            choose('horizon');
+            choose('horizon');
+            if (referenceTimestamp()!==previousAt || !checked() || meetingSelected.size!==6) throw Error('Horizon must select 19:00');
+            document.querySelector('#baseClock').click();
+            const onlyBaseMissing = !meetingSelected.has(baseScheduleKey) && meetingSelected.size===5 && checked();
+            allButton.click();
+            const restored = !checked() && held && meetingCopyText()===priorCopy && position()===x;
+            // Keep a manual exclusion and a red pin through a temporary selection.
+            cards[1].click();
+            setOffset(meetingOffsetAt(Date.parse('2026-12-16T12:00:00Z')));
+            cards[0].click();
+            const custom = meetingCopyText();
+            if (!meetingPinned.has('Asia/Vladivostok') || meetingCandidates.has('Europe/Moscow')) throw Error('Bad setup');
+            allButton.click();
+            cards[2].click();
+            allButton.click();
+            if (meetingCopyText()!==custom) throw Error('Manual choice lost');
+            allButton.click();
+            setOffset(meetingOffsetAt(Date.parse('2026-12-15T16:00:00Z')));
+            if (meetingSelected.size!==6 || !meetingCopyText().includes('Моё время')) throw Error('Slider dropped clocks');
+            allButton.click();
+            if (!meetingSelected.has('Asia/Vladivostok') || meetingSelected.has('Europe/Moscow') ||
+                meetingSelected.has(baseScheduleKey)) throw Error('Automatic choice did not resume at slider time');
+            allButton.click();
+            toggleMeeting();
+            if (!allButton.hidden || checked()) throw Error('Stale all toggle');
+            toggleMeeting();
+            if (checked() || meetingCopyText()!==initialCopy) throw Error('New session must start in automatic mode');
+            window.Date = NativeDate;
+            return {undo,onlyBaseMissing,restored,pair,one,autoOn,autoOff,explicitOff,pinned,stillPinned,excludedVlad,all,conflict,ms,fits,range,moved,working,back,full,early,lines,startsMixed,manual,sameMixed,initialCopy,same:color.includes(excluded)};
+          })()`,returnByValue:true});
+          if (check.exceptionDetails) throw Error(JSON.stringify(check.exceptionDetails));
+          const result = check.result.value;
+          console.log('Meeting',width,light,result);
+          assert.match(result.conflict,/^3 *ч/);
+          assert.match(result.working,/^2 *ч/);
+          assert.match(result.back,/^3 *ч/);
+          assert.match(result.manual,/^3 *ч/);
+          assert.match(result.full,/^2 ч/);
+          assert.match(result.early,/^8 ч/);
+          assert.equal(result.lines,5);
+          assert.ok(result.undo && result.onlyBaseMissing && result.restored);
+          assert.equal(result.initialCopy.split('\n').length,5);
+          assert.ok(!result.initialCopy.includes('🔴'));
+          assert.ok(result.pinned && result.stillPinned && result.excludedVlad && result.explicitOff);
+          assert.ok(result.autoOn && result.autoOff && result.all && result.pair && result.one);
+          assert.ok(result.startsMixed && result.sameMixed);
+          assert.equal(result.moved,'okay');
+          assert.ok(result.fits && result.range && result.same);
+          const logoCheck = await send('Runtime.evaluate',{expression:`(() => {
+            const button = document.querySelector('#versionButton');
+            const logo = button.querySelector('svg[aria-hidden=true]').getBoundingClientRect();
+            const label = document.createRange();
+            label.selectNodeContents(button.lastChild);
+            return logo.width===16 && logo.height===16 && logo.right < label.getBoundingClientRect().left &&
+              button.getBoundingClientRect().right < document.querySelector('#updateButton').getBoundingClientRect().left &&
+              logo.bottom<=innerHeight;
+          })()`,returnByValue:true});
+          assert.equal(logoCheck.result.value,true,'Footer clock must fit before the version');
+          if (process.env.LAYOUT_SCREENSHOT_DIR) {
+            await new Promise(resolve => setTimeout(resolve,300));
+            const shot = await send('Page.captureScreenshot',{format:'png'});
+            fs.writeFileSync(path.join(process.env.LAYOUT_SCREENSHOT_DIR, 'comfort-'+width+'-'+light+'.png'),Buffer.from(shot.data,'base64'));
+          }
+        }
       }
     }
   } finally {
