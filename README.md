@@ -1,4 +1,4 @@
-# World Clock Connect
+# <img src="assets/icons/world-clock-app.png" width="36" height="36" alt=""> World Clock Connect
 
 **Находите время друг для друга, даже когда между вами несколько часовых поясов.**
 
