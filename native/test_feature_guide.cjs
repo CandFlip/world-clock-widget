@@ -67,9 +67,15 @@ async function connect() {
   if(out)fs.mkdirSync(out,{recursive:true});
   for(const [width,height,language,theme] of [[360,640,'ru','dark'],[360,640,'en','light'],[430,500,'ru','light'],[400,320,'ru','dark'],[800,720,'en','dark']]){
    await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
-   await send('Page.navigate',{url:pathToFileURL(path.join(__dirname,'ui','index.html')).href+'?preview'});
-   await new Promise(r=>setTimeout(r,350));
-   await evaluate(`version='v1.1.189';config.settings.language=${JSON.stringify(language)};config.settings.theme=${JSON.stringify(theme)};render();openFeatureGuide();`);
+   const navigation=await send('Page.navigate',{url:pathToFileURL(path.join(__dirname,'ui','index.html')).href+'?preview'});
+   assert.ok(navigation.loaderId, navigation.errorText || 'Expected a fresh preview document');
+   const deadline=Date.now()+15000;
+   while((await send('Page.getFrameTree')).frameTree.frame.loaderId!==navigation.loaderId ||
+         !await evaluate("document.readyState==='complete' && typeof config==='object' && !!config?.settings && typeof openFeatureGuide==='function'")){
+    if(Date.now()>deadline) throw Error('Guide preview did not initialize: '+language+' '+theme);
+    await new Promise(r=>setTimeout(r,50));
+   }
+   await evaluate(`version='v${macVersion}';config.settings.language=${JSON.stringify(language)};config.settings.theme=${JSON.stringify(theme)};render();openFeatureGuide();`);
    assert.equal(await evaluate("document.querySelectorAll('.feature-guide details[open]').length"),0,'Fresh entry is collapsed');
    const hierarchy=await evaluate(`(()=>{const a=getComputedStyle(document.querySelector('.feature-group>summary h3')),b=getComputedStyle(document.querySelector('.feature-card>summary h4'));return {sectionSize:parseFloat(a.fontSize),topicSize:parseFloat(b.fontSize),sectionWeight:+a.fontWeight,topicWeight:+b.fontWeight};})()`);
    assert.ok(hierarchy.sectionSize>hierarchy.topicSize&&hierarchy.sectionWeight>hierarchy.topicWeight,'Section and topic hierarchy is distinct');
