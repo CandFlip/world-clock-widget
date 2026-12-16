@@ -2,8 +2,8 @@
 101 ICON "app-icon.ico"
 102 ICON "tray-icon.ico"
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 1,1,217,0
- PRODUCTVERSION 1,1,217,0
+ FILEVERSION 1,1,218,0
+ PRODUCTVERSION 1,1,218,0
  FILEFLAGSMASK 0x3fL
  FILEOS 0x40004L
  FILETYPE 0x1L
@@ -14,11 +14,11 @@ BEGIN
   BEGIN
    VALUE "CompanyName", "CandFlip\0"
    VALUE "FileDescription", "World Clock Connect\0"
-            VALUE "FileVersion", "1.1.217.0\0"
+            VALUE "FileVersion", "1.1.218.0\0"
    VALUE "InternalName", "WorldClockWidget\0"
    VALUE "OriginalFilename", "WorldClockWidget.exe\0"
    VALUE "ProductName", "World Clock Connect\0"
-            VALUE "ProductVersion", "1.1.217.0\0"
+            VALUE "ProductVersion", "1.1.218.0\0"
   END
  END
  BLOCK "VarFileInfo" BEGIN VALUE "Translation", 0x409, 1200 END

@@ -69,7 +69,7 @@ constexpr UINT_PTR kTickTimer = 1;
 constexpr UINT_PTR kUiReadyTimer = 2;
 constexpr UINT_PTR kTrayRetryTimer = 3;
 #ifndef WORLD_CLOCK_BUILD_VERSION
-#define WORLD_CLOCK_BUILD_VERSION L"v1.1.217"
+#define WORLD_CLOCK_BUILD_VERSION L"v1.1.218"
 #endif
 constexpr wchar_t kVersion[] = WORLD_CLOCK_BUILD_VERSION;
 constexpr wchar_t kSyncCredentialTarget[] = L"WorldClockWidget/PhoneSync";

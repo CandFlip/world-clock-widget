@@ -144,8 +144,15 @@ final class WidgetController: NSObject, NSApplicationDelegate, WKScriptMessageHa
 
     private func configureStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "clock.badge", accessibilityDescription: "World Clock Connect")
-        statusItem.button?.image?.isTemplate = true
+        if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
+           let logo = NSImage(contentsOf: url) {
+            logo.size = NSSize(width: 18, height: 18)
+            logo.isTemplate = false
+            statusItem.button?.image = logo
+        } else {
+            statusItem.button?.image = NSApp.applicationIconImage
+        }
+        statusItem.button?.setAccessibilityLabel("World Clock Connect")
         let menu = NSMenu()
         openMenuItem = NSMenuItem(title: "", action: #selector(toggleWidget), keyEquivalent: "")
         menu.addItem(openMenuItem)

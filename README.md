@@ -6,9 +6,9 @@ World Clock Connect показывает местное время ваших к
 
 ### Скачать
 
-- **[Windows 10/11 — скачать v1.1.217](https://github.com/CandFlip/world-clock-widget/releases/download/v1.1.217/WorldClockWidget-Setup-v1.1.217.exe)** · Запустите EXE и следуйте шагам установки. Больше ничего скачивать или настраивать не нужно.
+- **[Windows 10/11 — скачать v1.1.218](https://github.com/CandFlip/world-clock-widget/releases/download/v1.1.218/WorldClockWidget-Setup-v1.1.218.exe)** · Запустите EXE и следуйте шагам установки. Больше ничего скачивать или настраивать не нужно.
 - **[Microsoft Store](https://apps.microsoft.com/detail/9N9X3T947SZ5)** · Откройте страницу World Clock Connect в магазине.
-- **[macOS 13+ — скачать v1.1.217](https://github.com/CandFlip/world-clock-widget/releases/download/v1.1.217/WorldClockWidget-macOS-v1.1.217.dmg)** · Откройте DMG и перенесите приложение в «Программы». Если macOS запросит подтверждение при первом запуске, воспользуйтесь [штатной инструкцией Apple](https://support.apple.com/102445).
+- **[macOS 13+ — скачать v1.1.218](https://github.com/CandFlip/world-clock-widget/releases/download/v1.1.218/WorldClockWidget-macOS-v1.1.218.dmg)** · Откройте DMG и перенесите приложение в «Программы». Если macOS запросит подтверждение при первом запуске, воспользуйтесь [штатной инструкцией Apple](https://support.apple.com/102445).
 
 ## Что можно делать
 
@@ -22,12 +22,12 @@ World Clock Connect показывает местное время ваших к
 
 ## Последнее обновление
 
-В v1.1.217 переключатель «Все» позволяет временно выбрать всю группу и одним нажатием вернуть свой список. В подсказках на шкале напоминания теперь разделены линиями.
+В v1.1.218 переключатель «Все» позволяет временно выбрать всю группу и одним нажатием вернуть свой список. В подсказках на шкале напоминания теперь разделены линиями.
 
-[Что нового в v1.1.217 →](https://github.com/CandFlip/world-clock-widget/releases/tag/v1.1.217) · [История изменений →](CHANGELOG.md)
+[Что нового в v1.1.218 →](https://github.com/CandFlip/world-clock-widget/releases/tag/v1.1.218) · [История изменений →](CHANGELOG.md)
 
 ---
 
-[Исходный код v1.1.217](https://github.com/CandFlip/world-clock-widget/tree/v1.1.217) · [Сообщить о проблеме](https://github.com/CandFlip/world-clock-widget/issues)
+[Исходный код v1.1.218](https://github.com/CandFlip/world-clock-widget/tree/v1.1.218) · [Сообщить о проблеме](https://github.com/CandFlip/world-clock-widget/issues)
 
 Каталог крупных городов основан на данных [GeoNames](https://www.geonames.org/) с указанием источника по лицензии CC BY 4.0.
